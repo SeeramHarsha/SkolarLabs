@@ -222,6 +222,14 @@
       main.querySelector('.loading').remove(); var k = d.kpis;
       main.insertBefore(h('div', { class: 'back' }, h('a', { href: '#/schools', text: '← All schools' })), main.querySelector('.top'));
       main.querySelector('h1').textContent = d.school;
+      if (S.user.role === 'admin') {
+        var lic = h('div', { class: 'licbar' }); main.insertBefore(lic, main.querySelector('.top').nextSibling);
+        api('/licences').then(function (ld) {
+          var l = ld.licences.filter(function (x) { return nameKey(x.name) === nameKey(d.school); })[0];
+          lic.replaceChildren(l ? h('a', { class: 'btn ghost small', href: '#/licence/' + l.id, text: 'PIN ' + l.pin + ' · ' + l.used + ' of ' + l.maxScreens + ' screens · until ' + l.expiry + ' · Manage' })
+            : h('button', { class: 'btn small', text: 'Give this school a PIN', onclick: function () { givePin(d.school, k.screens); } }));
+        }).catch(function () {});
+      }
       main.appendChild(h('div', { class: 'kpis' },
         kpi('Total active time', fmtHours(k.totalHours), 'all screens added together', COLORS.blue),
         kpi('Lesson time', fmtHours(k.lessonHours), 'inside chapters', COLORS.cyan),
@@ -452,6 +460,26 @@
   function inDays(n) { var d = new Date(); d.setDate(d.getDate() + n); return dstr(d); }
   function lstatus(l) { return h('span', { class: 'pill ' + (l.status === 'active' ? 'online' : 'offline'), text: l.status === 'active' ? 'active' : l.status === 'off' ? 'switched off' : 'ended' }); }
 
+  /** two spellings of one school (capitals, spaces, punctuation do not matter), like the server */
+  function nameKey(n) { return String(n || '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ''); }
+  /** "Give a PIN" to a school that already uses the app: screens allowed, end date, classes -> a licence with a PIN */
+  function givePin(school, screens) {
+    var max = h('input', { type: 'number', min: '1', max: '1000', value: String(Math.max(screens || 0, 5)) }), exp = h('input', { type: 'date', value: inDays(365) });
+    var ticks = classTicks(ALLC), err = h('p', { class: 'err' }), m;
+    var form = h('form', { onsubmit: function (e) {
+      e.preventDefault(); err.textContent = ''; btn.disabled = true;
+      api('/licences', { method: 'POST', body: { name: school, maxScreens: Number(max.value), expiry: exp.value, classes: ticks.value() } })
+        .then(function (r) { m.remove(); toast('PIN for ' + r.licence.name + ': ' + r.licence.pin); location.hash = '#/licence/' + r.licence.id; })
+        .catch(function (x) { err.textContent = x.message; btn.disabled = false; }); } },
+      h('h2', { text: 'Give a PIN' }), h('div', { class: 'sub', text: school + (screens ? ' · ' + screens + ' screen' + (screens === 1 ? '' : 's') + ' already set up with the 12-digit code (they keep working)' : '') }),
+      h('div', { class: 'forms' }, h('label', { class: 'field' }, h('span', { text: 'Screens allowed' }), max), h('label', { class: 'field' }, h('span', { text: 'Licence ends on' }), exp)),
+      h('div', { class: 'field', style: 'margin-top:10px' }, h('span', { text: 'Classes allowed' }), ticks), err);
+    var btn = h('button', { class: 'btn', type: 'submit', text: 'Make the PIN' });
+    form.appendChild(h('div', { class: 'actions' }, btn, h('button', { class: 'btn ghost', type: 'button', text: 'Cancel', onclick: function () { m.remove(); } })));
+    m = h('div', { class: 'modal', onclick: function (e) { if (e.target === m) m.remove(); } }, h('div', { class: 'panel mbox' }, form));
+    document.body.appendChild(m); setTimeout(function () { max.focus(); }, 30);
+  }
+
   function viewLicences() {
     if (S.user.role !== 'admin') { location.hash = '#/'; return; }
     var main = shell('licences', 'Licences', 'Each school: a 4-digit PIN to set up its screens, how many screens, until when, and which classes', false); loading(main);
@@ -477,6 +505,17 @@
         { h: 'Ends', v: function (r) { return r.expiry; }, r: function (r) { return r.expiry; } },
         { h: 'Classes', v: function (r) { return r.classes.join(); }, r: function (r) { return r.classes.join(', '); } },
         { h: 'Status', v: function (r) { return r.status; }, r: lstatus }], d.licences, 'licences')));
+      var have = {}; d.licences.forEach(function (l) { have[nameKey(l.name)] = 1; });
+      var holder = h('div'); main.appendChild(box('Schools already using the app, without a PIN', 'These schools send usage from screens set up with the 12-digit code. Give one a PIN to manage its screens, end date and classes from here.', holder));
+      holder.appendChild(h('div', { class: 'loading', text: 'Loading…' }));
+      api('/schools?from=2000-01-01&to=2100-01-01').then(function (sd) {
+        var rows = sd.schools.filter(function (x) { return !have[nameKey(x.school)]; });
+        holder.replaceChildren(table([
+          { h: 'School', v: function (r) { return r.school; }, wrap: true, r: function (r) { return h('button', { class: 'link', text: r.school, onclick: function () { location.hash = '#/school/' + encodeURIComponent(r.school); } }); } },
+          { h: 'Screens', num: true, v: function (r) { return r.devices; }, r: function (r) { return fmtInt(r.devices); } },
+          { h: 'Platforms', v: function (r) { return r.platforms.join(); }, r: function (r) { return r.platforms.map(function (p) { return PLAT[p] || p; }).join(', '); } },
+          { h: '', sort: false, v: function () { return ''; }, r: function (r) { return h('button', { class: 'btn small', text: 'Give a PIN', onclick: function () { givePin(r.school, r.devices); } }); } }], rows, 'lic-new'));
+      }).catch(function (e) { holder.replaceChildren(h('div', { class: 'loading', text: e.message })); });
     }).catch(function (e) { failed(main, e); });
   }
 

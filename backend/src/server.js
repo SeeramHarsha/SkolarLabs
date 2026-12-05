@@ -35,7 +35,7 @@ function cors(req, res, next) {
     res.set({ 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, content-type, x-enroll-key', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Max-Age': '86400' });
   } else if (origin && config.frontendOrigins.includes(origin)) {
     res.set({ 'Access-Control-Allow-Origin': origin, 'Vary': 'Origin', 'Access-Control-Allow-Headers': 'authorization, content-type',
-      'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS', 'Access-Control-Max-Age': '600' });
+      'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS', 'Access-Control-Max-Age': '600' });
   }
   if (req.method === 'OPTIONS') return res.sendStatus(204);
   next();
@@ -73,6 +73,7 @@ async function connectLoop() {
     try {
       await db.connect(config.mongoUri, config.dbName);
       await auth.bootstrapAdmin();
+      await require('./licences').indexes();
       try { const m = await require('./schools').mergeAll(); m.forEach((x) => console.log('Joined school names into "' + x.main + '": ' + x.joined.map((n) => '"' + n + '"').join(', '))); } catch (e) { console.error('Could not join school names:', e.message); }
       state.ready = true; state.dbError = null;
       console.log('Database connected.');

@@ -64,6 +64,20 @@ router.delete('/devices/:id', auth.requireAdmin, wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
+// ---------------------------------------------------------------- admin only: school licences (PIN, screen limit, end date, classes)
+const L = require('../licences');
+const answer = (res, r, ok) => (r.notFound ? res.status(404).json({ error: 'Licence not found.' }) : r.error ? res.status(400).json({ error: r.error }) : res.status(ok || 200).json(r));
+router.get('/licences', auth.requireAdmin, wrap(async (req, res) => res.json({ licences: await L.list() })));
+router.post('/licences', auth.requireAdmin, wrap(async (req, res) => answer(res, await L.create(req.body), 201)));
+router.patch('/licences/:id', auth.requireAdmin, wrap(async (req, res) => answer(res, await L.update(req.params.id, req.body))));
+router.post('/licences/:id/pin', auth.requireAdmin, wrap(async (req, res) => answer(res, await L.newPin(req.params.id))));
+router.delete('/licences/:id', auth.requireAdmin, wrap(async (req, res) => answer(res, await L.remove(req.params.id))));
+router.get('/licences/:id/screens', auth.requireAdmin, wrap(async (req, res) => {
+  const list = await L.screens(req.params.id);
+  list ? res.json({ screens: list }) : res.status(404).json({ error: 'Licence not found.' });
+}));
+router.post('/devices/:id/classes', auth.requireAdmin, wrap(async (req, res) => answer(res, await L.setScreenClasses(req.params.id, req.body && req.body.classes))));
+
 // ---------------------------------------------------------------- admin only: dashboard users
 router.get('/users', auth.requireAdmin, wrap(async (req, res) => {
   res.json({ users: (await db.get().collection('users').find().sort({ createdAt: 1 }).toArray()).map(auth.publicUser) });

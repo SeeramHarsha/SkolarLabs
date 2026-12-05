@@ -28,6 +28,9 @@ const config = {
   frontendOrigins: list(env.FRONTEND_ORIGINS),
   // apps use this once to register a device; without it device registration is switched off
   enrollKey: env.ENROLL_KEY || null,
+  // the key that opens the lessons (64 hex characters, admin-keys/content.key of the app build). Screens set up with a school PIN
+  // receive it from here; without it, PIN set-up is switched off.
+  contentKey: /^[0-9a-f]{64}$/i.test(String(env.CONTENT_KEY || '').trim()) ? String(env.CONTENT_KEY).trim().toLowerCase() : null,
   // the first admin login, created only when there are no users yet
   adminEmail: (env.ADMIN_EMAIL || '').trim().toLowerCase() || null,
   adminPassword: env.ADMIN_PASSWORD || null,

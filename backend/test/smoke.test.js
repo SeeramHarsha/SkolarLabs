@@ -8,7 +8,7 @@ let mongod, server, base, cookie = '';
 
 before(async () => {
   mongod = await MongoMemoryServer.create();
-  Object.assign(process.env, { MONGODB_URI: mongod.getUri(), MONGODB_DB: 'test', JWT_SECRET: 'x'.repeat(40), ENROLL_KEY: 'enroll-secret', ADMIN_EMAIL: 'admin@test.org', ADMIN_PASSWORD: 'correct horse battery', PORT: '0', FRONTEND_ORIGINS: 'https://dash.example.org' });
+  Object.assign(process.env, { MONGODB_URI: mongod.getUri(), MONGODB_DB: 'test', JWT_SECRET: 'x'.repeat(40), ENROLL_KEY: 'enroll-secret', ADMIN_EMAIL: 'admin@test.org', ADMIN_PASSWORD: 'correct horse battery', PORT: '0', FRONTEND_ORIGINS: 'https://dash.example.org', CONTENT_KEY: 'ab'.repeat(32) });
   const { start } = require('../src/server');
   server = await start();
   await server.ready;
@@ -74,7 +74,7 @@ test('numbers for schools, screens, chapters and CSV', async () => {
   const det = await call(`/api/devices/${d.id}`); assert.equal(det.status, 200); assert.equal(det.json.sessions.length, 1);
   assert.equal((await call('/api/devices/not-a-real-id')).status, 404);
   assert.equal((await call('/api/chapters')).json.chapters[0].page, '8/2');
-  const cw = (await call('/api/classes')).json.classes.find((c) => c.cls === 8); assert.equal(cw.schools, 1); assert.ok(cw.hours > 0); assert.equal(cw.chaptersTotal, 13);
+  const cw = (await call('/api/classes')).json.classes.find((c) => c.cls === 8); assert.equal(cw.schools, 1); assert.ok(cw.hours > 0); assert.equal(cw.chaptersTotal, 27);
   const cd = await call('/api/classes/8'); assert.equal(cd.status, 200); assert.equal(cd.json.schools[0].school, 'Test School'); assert.equal(cd.json.sections[0].section, 'B');
   assert.equal((await call('/api/classes/3')).status, 404);
   assert.equal((await call('/api/schools/Test%20School')).json.classSections[0].section, 'B');
@@ -119,7 +119,7 @@ test('one school = one combined progress, however many screens it has', async ()
   assert.equal(d.kpis.screens, 2); assert.equal(d.kpis.activeScreens, 2);
   assert.equal(d.screens.length, 2);
   const c8 = d.byClass.find((c) => c.cls === 8), c6 = d.byClass.find((c) => c.cls === 6);
-  assert.equal(c8.hours, 1.5); assert.equal(c8.chaptersUsed, 2); assert.equal(c8.chaptersTotal, 13);          // chapters 8/2 and 8/3 counted once each
+  assert.equal(c8.hours, 1.5); assert.equal(c8.chaptersUsed, 2); assert.equal(c8.chaptersTotal, 27);          // chapters 8/2 and 8/3 counted once each
   assert.equal(c6.chaptersUsed, 1);
   const top = d.chapters.find((x) => x.page === '8/2'); assert.equal(top.screens, 2); assert.equal(top.hours, 1);   // both screens used 8/2: 1 h together
   assert.equal((await call('/api/schools/Nope%20School')).status, 404);
@@ -195,4 +195,75 @@ test('the same school typed with different spaces, capitals or punctuation is ON
   const star = (await call('/api/schools')).json.schools.filter((x) => /star/i.test(x.school));
   assert.equal(star.length, 1); assert.equal(star[0].devices, 2);
   assert.equal((await call('/api/schools/' + encodeURIComponent('STAR-public-school'))).json.school, 'Star Public School');     // any spelling opens the same school
+});
+
+test('school licences: PIN set-up, screen limit, classes, end date, switch off, removal', async () => {
+  const crypto = require('crypto');
+  const screen = () => ({ clientId: crypto.randomUUID(), token: crypto.randomBytes(32).toString('hex') });
+  const dev = (path, body, headers = {}) => call('/api/v1' + path, { method: 'POST', body, headers, auth: false });
+  const future = new Date(Date.now() + 200 * 864e5).toISOString().slice(0, 10);
+
+  // only admins manage licences; bad input is refused
+  assert.equal((await call('/api/licences', { auth: false })).status, 401);
+  assert.equal((await call('/api/licences', { method: 'POST', body: { name: 'X', maxScreens: 2, expiry: future, classes: [8] } })).status, 400);
+  assert.equal((await call('/api/licences', { method: 'POST', body: { name: 'Green Valley School', maxScreens: 0, expiry: future, classes: [8] } })).status, 400);
+  assert.equal((await call('/api/licences', { method: 'POST', body: { name: 'Green Valley School', maxScreens: 2, expiry: future, classes: [11] } })).status, 400);
+  const made = await call('/api/licences', { method: 'POST', body: { name: 'Green Valley School', maxScreens: 2, expiry: future, classes: [7, 8, 9] } });
+  assert.equal(made.status, 201); const lic = made.json.licence;
+  assert.match(lic.pin, /^\d{4}$/); assert.equal(lic.used, 0); assert.equal(lic.status, 'active');
+  assert.equal((await call('/api/licences', { method: 'POST', body: { name: 'green  valley school', maxScreens: 1, expiry: future, classes: [8] } })).status, 400);   // same school, other spelling
+
+  // wrong PIN; right PIN tells the school, end date and classes
+  const wrong = lic.pin === '0000' ? '0001' : '0000';
+  assert.equal((await dev('/pin/check', { pin: wrong })).status, 401);
+  const chk = await dev('/pin/check', { pin: lic.pin });
+  assert.equal(chk.status, 200); assert.equal(chk.json.school, 'Green Valley School'); assert.deepEqual(chk.json.classes, [7, 8, 9]); assert.deepEqual(chk.json.screens, { used: 0, max: 2 });
+
+  // set up: a class outside the licence is refused; then two screens fill the limit; the third is refused
+  const a = screen(), b = screen(), c = screen();
+  assert.equal((await dev('/pin/enroll', { pin: lic.pin, ...a, kind: 'classroom', fixedClass: 10, section: 'A', platform: 'linux' })).status, 400);
+  const ea = await dev('/pin/enroll', { pin: lic.pin, ...a, kind: 'classroom', fixedClass: 8, section: 'b', label: 'Smart class 8B', platform: 'linux', appVersion: '2.2.0' });
+  assert.equal(ea.status, 201); assert.equal(ea.json.contentKey, 'ab'.repeat(32)); assert.deepEqual(ea.json.licence.classes, [8]); assert.equal(ea.json.licence.school, 'Green Valley School');
+  const eb = await dev('/pin/enroll', { pin: lic.pin, ...b, kind: 'student', platform: 'android' });
+  assert.equal(eb.status, 201); assert.deepEqual(eb.json.licence.classes, [7, 8, 9]);
+  assert.equal((await dev('/pin/check', { pin: lic.pin, ...c })).status, 403);
+  assert.equal((await dev('/pin/enroll', { pin: lic.pin, ...c, kind: 'student' })).status, 403);
+  // the same screen changing its class keeps its slot
+  const again = await dev('/pin/enroll', { pin: lic.pin, ...a, kind: 'classroom', fixedClass: 9, section: 'C', platform: 'linux' });
+  assert.equal(again.status, 200); assert.equal(again.json.deviceId, ea.json.deviceId); assert.deepEqual(again.json.licence.classes, [9]);
+  assert.equal((await call('/api/licences')).json.licences.find((x) => x.id === lic.id).used, 2);
+
+  // check-in sees dashboard changes: end date, classes, one screen narrowed, switched off
+  const HA = { authorization: `Bearer ${ea.json.deviceId}.${a.token}` }, HB = { authorization: `Bearer ${eb.json.deviceId}.${b.token}` };
+  assert.equal((await dev('/licence', {}, HA)).json.status, 'active');
+  const later = new Date(Date.now() + 400 * 864e5).toISOString().slice(0, 10);
+  assert.equal((await call('/api/licences/' + lic.id, { method: 'PATCH', body: { expiry: later, classes: [8, 9, 10] } })).status, 200);
+  let r = (await dev('/licence', {}, HB)).json;
+  assert.equal(r.expiry, later); assert.deepEqual(r.classes, [8, 9, 10]);
+  assert.equal((await call('/api/devices/' + eb.json.deviceId + '/classes', { method: 'POST', body: { classes: [10] } })).status, 200);
+  assert.deepEqual((await dev('/licence', {}, HB)).json.classes, [10]);
+  assert.equal((await call('/api/licences/' + lic.id, { method: 'PATCH', body: { classes: [8, 10] } })).status, 200);
+  assert.equal((await dev('/licence', {}, HA)).json.status, 'reconfigure');            // its class 9 was taken away
+  // usage from a PIN screen is filed under the licence's school whatever the app says
+  const ing = await dev('/ingest', { device: { school: 'Somewhere Else', classes: [6, 7, 8, 9, 10] }, days: { [today]: { sec: 60, pages: { '10/3': 50, '10/104': 10 } } } }, HB);
+  assert.equal(ing.status, 200); assert.equal(ing.json.licence.status, 'active');
+  const stored = (await call('/api/devices/' + eb.json.deviceId)).json;
+  assert.equal(JSON.stringify(stored).includes('Somewhere Else'), false);
+  // switched off -> screens are told; PIN refused
+  await call('/api/licences/' + lic.id, { method: 'PATCH', body: { active: false } });
+  assert.equal((await dev('/licence', {}, HB)).json.status, 'off');
+  assert.equal((await dev('/pin/check', { pin: lic.pin })).status, 403);
+  await call('/api/licences/' + lic.id, { method: 'PATCH', body: { active: true } });
+  // new PIN: old one stops working, set-up screens carry on
+  const np = (await call('/api/licences/' + lic.id + '/pin', { method: 'POST' })).json.pin;
+  if (np !== lic.pin) assert.equal((await dev('/pin/check', { pin: lic.pin })).status, 401);
+  assert.equal((await dev('/licence', {}, HB)).status, 200);
+  // removing a screen locks it and frees a slot
+  assert.equal((await call('/api/licences/' + lic.id)).status, 404);
+  const scr = (await call('/api/licences/' + lic.id + '/screens')).json.screens;
+  assert.equal(scr.length, 2);
+  assert.equal((await call('/api/licences/' + lic.id, { method: 'DELETE' })).status, 400);       // still has screens
+  await call('/api/devices/' + eb.json.deviceId + '/revoke', { method: 'POST', body: {} });
+  assert.equal((await dev('/licence', {}, HB)).status, 410);
+  assert.equal((await dev('/pin/enroll', { pin: np, ...c, kind: 'student' })).status, 201);
 });

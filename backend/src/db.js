@@ -12,6 +12,7 @@ let db = null;
  *                page is "8/2" (class 8, chapter 2) or "dash" (the dashboard / menus)
  *   chapters     all-time totals per device and chapter:  { _id: "device|page", deviceId, school, page, cls, chapter, sec, opens, first, last }
  *   sessions     one per "who is learning" choice:         { _id: "device|start", deviceId, school, start, end, cls, section, sec }
+ *   licences     school PIN licences (see licences.js)
  *   users        dashboard logins:                         { _id: email, passwordHash, role: 'admin'|'viewer', schools: [], createdAt }
  */
 async function connect(uri, dbName) {

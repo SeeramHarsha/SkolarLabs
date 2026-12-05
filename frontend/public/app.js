@@ -24,7 +24,7 @@
   function add(el, c) { if (c == null || c === false) return; if (Array.isArray(c)) c.forEach(function (x) { add(el, x); }); else el.appendChild(c.nodeType ? c : document.createTextNode(String(c))); }
   var ICON = {
     overview: 'M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z', schools: 'M12 3 1 9l11 6 9-4.9V17h2V9L12 3zM5 13.2v4L12 21l7-3.8v-4L12 17l-7-3.8z',
-    classes: 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm1 4v2h12V7H6zm0 4v2h12v-2H6zm0 4v2h8v-2H6z', devices: 'M4 6h16v10H4V6zm-2 12h20v2H2v-2z', chapters: 'M4 4h11a3 3 0 0 1 3 3v13H7a3 3 0 0 1-3-3V4zm2 2v11a1 1 0 0 0 1 1h9V7a1 1 0 0 0-1-1H6z', users: 'M16 11a4 4 0 1 0-4-4 4 4 0 0 0 4 4zM8 12a3 3 0 1 0-3-3 3 3 0 0 0 3 3zm8 2c-2.7 0-8 1.3-8 4v2h16v-2c0-2.7-5.3-4-8-4zM8 14c-.3 0-.6 0-1 .1C5.2 14.5 2 15.6 2 18v2h5v-2c0-1.2.5-2.3 1.4-3.1A7 7 0 0 0 8 14z' };
+    classes: 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm1 4v2h12V7H6zm0 4v2h12v-2H6zm0 4v2h8v-2H6z', devices: 'M4 6h16v10H4V6zm-2 12h20v2H2v-2z', chapters: 'M4 4h11a3 3 0 0 1 3 3v13H7a3 3 0 0 1-3-3V4zm2 2v11a1 1 0 0 0 1 1h9V7a1 1 0 0 0-1-1H6z', licences: 'M7 14a3 3 0 1 1 3-3 3 3 0 0 1-3 3zm5.6-5A6 6 0 1 0 12.6 13H15v3h3v-3h2V9h-7.4z', users: 'M16 11a4 4 0 1 0-4-4 4 4 0 0 0 4 4zM8 12a3 3 0 1 0-3-3 3 3 0 0 0 3 3zm8 2c-2.7 0-8 1.3-8 4v2h16v-2c0-2.7-5.3-4-8-4zM8 14c-.3 0-.6 0-1 .1C5.2 14.5 2 15.6 2 18v2h5v-2c0-1.2.5-2.3 1.4-3.1A7 7 0 0 0 8 14z' };
   function icon(n) { var s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('fill', 'currentColor'); var p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', ICON[n]); s.appendChild(p); return s; }
 
   function fmtHours(x) { x = Number(x) || 0; if (x < 1 && x > 0) return Math.max(1, Math.round(x * 60)) + ' min'; return (x >= 100 ? Math.round(x) : Math.round(x * 10) / 10) + ' h'; }
@@ -35,7 +35,7 @@
     return Math.round(s / 86400) + ' d ago';
   }
   function dstr(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
-  function chapterName(cls, ch) { var t = S.titles && S.titles[cls] && S.titles[cls][ch]; return 'Class ' + cls + ' · Ch ' + ch + (t ? ' · ' + t : ''); }
+  function chapterName(cls, ch) { var t = S.titles && S.titles[cls] && S.titles[cls][ch]; if (ch > 100) return 'Class ' + cls + ' · Maths ' + (ch - 100) + (t ? ' · ' + t.replace(/^Maths · /, '') : ''); return 'Class ' + cls + ' · Ch ' + ch + (t ? ' · ' + t : ''); }
   function toast(msg) { var t = h('div', { class: 'toast', text: msg }); document.body.appendChild(t); setTimeout(function () { t.remove(); }, 3200); }
 
   function api(path, opt) {
@@ -98,7 +98,7 @@
     killCharts();
     var side = h('aside', { class: 'side' },
       h('div', { class: 'brand' }, h('img', { src: 'logo.png', alt: '' }), h('div', null, h('b', { text: 'Botclub Labs' }), h('small', { text: 'Usage analytics' }))),
-      h('nav', { class: 'nav' }, NAV.concat(S.user.role === 'admin' ? [['#/users', 'users', 'Logins']] : []).map(function (n) {
+      h('nav', { class: 'nav' }, NAV.concat(S.user.role === 'admin' ? [['#/licences', 'licences', 'Licences'], ['#/users', 'users', 'Logins']] : []).map(function (n) {
         return h('a', { href: n[0], class: n[1] === active ? 'on' : '', onclick: function () { side.classList.remove('open'); } }, icon(n[1]), n[2]); })),
       h('div', { class: 'me' }, h('b', { text: S.user.email }), (S.user.role === 'admin' ? 'Admin' : 'Viewer' + (S.user.schools.length ? ' · ' + S.user.schools.length + ' school(s)' : '')), h('br'),
         h('button', { class: 'btn ghost small', style: 'margin-top:8px', text: 'Sign out', onclick: function () { setToken(null); S.user = null; renderLogin(); } })));
@@ -438,6 +438,96 @@
     }).catch(function (e) { failed(main, e); });
   }
 
+  // ------------------------------------------------------------------ school licences (admin): PIN, screen limit, end date, classes
+  var ALLC = [6, 7, 8, 9, 10];
+  function classTicks(chosen) {
+    var set = {}; (chosen || ALLC).forEach(function (c) { set[c] = 1; });
+    var wrap = h('div', { class: 'ticks' }, ALLC.map(function (c) {
+      var cb = h('input', { type: 'checkbox', value: String(c) }); cb.checked = !!set[c];
+      return h('label', { class: 'tick' }, cb, h('span', { text: 'Class ' + c }));
+    }));
+    wrap.value = function () { return [].slice.call(wrap.querySelectorAll('input:checked')).map(function (x) { return Number(x.value); }); };
+    return wrap;
+  }
+  function inDays(n) { var d = new Date(); d.setDate(d.getDate() + n); return dstr(d); }
+  function lstatus(l) { return h('span', { class: 'pill ' + (l.status === 'active' ? 'online' : 'offline'), text: l.status === 'active' ? 'active' : l.status === 'off' ? 'switched off' : 'ended' }); }
+
+  function viewLicences() {
+    if (S.user.role !== 'admin') { location.hash = '#/'; return; }
+    var main = shell('licences', 'Licences', 'Each school: a 4-digit PIN to set up its screens, how many screens, until when, and which classes', false); loading(main);
+    api('/licences').then(function (d) {
+      main.querySelector('.loading').remove();
+      var name = h('input', { type: 'text', required: true, maxlength: '80', placeholder: 'e.g. Sunrise Public School', list: 'known-schools' });
+      var known = h('datalist', { id: 'known-schools' }, S.schools.map(function (x) { return h('option', { value: x }); }));
+      var max = h('input', { type: 'number', required: true, min: '1', max: '1000', value: '10' });
+      var exp = h('input', { type: 'date', required: true, value: inDays(365) });
+      var ticks = classTicks(ALLC), err = h('p', { class: 'err' });
+      var form = h('form', { onsubmit: function (e) {
+        e.preventDefault(); err.textContent = '';
+        api('/licences', { method: 'POST', body: { name: name.value, maxScreens: Number(max.value), expiry: exp.value, classes: ticks.value() } })
+          .then(function (r) { toast('Licence made. PIN: ' + r.licence.pin); location.hash = '#/licence/' + r.licence.id; }).catch(function (x) { err.textContent = x.message; }); } },
+        h('div', { class: 'forms' }, h('label', { class: 'field' }, h('span', { text: 'School name' }), name, known), h('label', { class: 'field' }, h('span', { text: 'Screens allowed' }), max),
+          h('label', { class: 'field' }, h('span', { text: 'Licence ends on' }), exp)),
+        h('div', { class: 'field', style: 'margin-top:10px' }, h('span', { text: 'Classes allowed' }), ticks), h('button', { class: 'btn', type: 'submit', style: 'margin-top:12px', text: 'Make licence' }), err);
+      main.appendChild(box('New school licence', 'A PIN is made for the school. Type it once on each screen (it needs the internet that one time). Use the same school name the screens already report, so their history stays together.', form));
+      main.appendChild(box('All licences', null, table([
+        { h: 'School', v: function (r) { return r.name; }, wrap: true, r: function (r) { return h('button', { class: 'link', text: r.name, onclick: function () { location.hash = '#/licence/' + r.id; } }); } },
+        { h: 'PIN', v: function (r) { return r.pin; }, r: function (r) { return h('b', { class: 'pin', text: r.pin }); } },
+        { h: 'Screens', num: true, v: function (r) { return r.used; }, r: function (r) { return [r.used + ' of ' + r.maxScreens, meter(r.used, r.maxScreens)]; } },
+        { h: 'Ends', v: function (r) { return r.expiry; }, r: function (r) { return r.expiry; } },
+        { h: 'Classes', v: function (r) { return r.classes.join(); }, r: function (r) { return r.classes.join(', '); } },
+        { h: 'Status', v: function (r) { return r.status; }, r: lstatus }], d.licences, 'licences')));
+    }).catch(function (e) { failed(main, e); });
+  }
+
+  function viewLicence(id) {
+    if (S.user.role !== 'admin') { location.hash = '#/'; return; }
+    var main = shell('licences', 'Licence', 'Changes reach the screens by themselves within a few minutes (when they are online)', false); loading(main);
+    Promise.all([api('/licences'), api('/licences/' + id + '/screens')]).then(function (r) {
+      main.querySelector('.loading').remove();
+      var l = r[0].licences.filter(function (x) { return x.id === id; })[0], screens = r[1].screens;
+      if (!l) { main.appendChild(h('div', { class: 'panel empty', text: 'Licence not found.' })); return; }
+      main.appendChild(h('div', { class: 'crumbs' }, h('a', { href: '#/licences', text: '← All licences' })));
+      main.appendChild(h('div', { class: 'kpis' }, kpi('PIN', l.pin, 'type it on a new screen', COLORS.yellow), kpi('Screens set up', l.used + ' of ' + l.maxScreens, l.maxScreens - l.used + ' free', COLORS.cyan),
+        kpi('Licence ends', l.expiry, null, COLORS.green), kpi('Status', l.status === 'active' ? 'Active' : l.status === 'off' ? 'Switched off' : 'Ended', null, l.status === 'active' ? COLORS.green : COLORS.red)));
+      // edit
+      var name = h('input', { type: 'text', maxlength: '80', value: l.name }), max = h('input', { type: 'number', min: '1', max: '1000', value: String(l.maxScreens) });
+      var exp = h('input', { type: 'date', value: l.expiry }), ticks = classTicks(l.classes), err = h('p', { class: 'err' });
+      function save(body, msg) { err.textContent = ''; return api('/licences/' + id, { method: 'PATCH', body: body }).then(function () { toast(msg || 'Saved'); route(); }).catch(function (x) { err.textContent = x.message; toast(x.message); }); }
+      var form = h('form', { onsubmit: function (e) { e.preventDefault(); save({ name: name.value, maxScreens: Number(max.value), expiry: exp.value, classes: ticks.value() }); } },
+        h('div', { class: 'forms' }, h('label', { class: 'field' }, h('span', { text: 'School name' }), name), h('label', { class: 'field' }, h('span', { text: 'Screens allowed' }), max),
+          h('label', { class: 'field' }, h('span', { text: 'Licence ends on' }), exp)),
+        h('div', { class: 'field', style: 'margin-top:10px' }, h('span', { text: 'Classes allowed' }), ticks),
+        h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'submit', text: 'Save changes' }),
+          h('button', { class: 'btn ghost', type: 'button', text: '+1 year', onclick: function () { var d = new Date(Math.max(Date.now(), new Date(l.expiry + 'T12:00:00').getTime())); d.setFullYear(d.getFullYear() + 1); exp.value = dstr(d); } }),
+          h('button', { class: 'btn ghost', type: 'button', text: 'New PIN', onclick: function () {
+            if (!confirm('Make a new PIN for ' + l.name + '? The old PIN stops working. Screens already set up keep working.')) return;
+            api('/licences/' + id + '/pin', { method: 'POST' }).then(function (x) { toast('New PIN: ' + x.pin); route(); }).catch(function (x) { toast(x.message); }); } }),
+          l.active ? h('button', { class: 'btn danger', type: 'button', text: 'Switch off', onclick: function () { if (confirm('Switch off ' + l.name + '? Every screen of this school locks at its next check-in.')) save({ active: false }, 'Switched off'); } })
+            : h('button', { class: 'btn', type: 'button', text: 'Switch on', onclick: function () { save({ active: true }, 'Switched on'); } }),
+          !l.used ? h('button', { class: 'btn ghost', type: 'button', text: 'Delete licence', onclick: function () {
+            if (!confirm('Delete the licence of ' + l.name + '?')) return;
+            api('/licences/' + id, { method: 'DELETE' }).then(function () { toast('Deleted'); location.hash = '#/licences'; }).catch(function (x) { toast(x.message); }); } }) : null), err);
+      main.appendChild(box(l.name, 'Taking a class away here also takes it away from every screen of the school. A one-class screen whose class is taken away asks for the PIN again.', form));
+      // screens
+      main.appendChild(box('Screens of this school', 'Remove a screen to lock it and free its place. "Classes" narrows one screen to some of the school\'s classes.', table([
+        { h: 'Screen', v: function (r) { return r.label; }, wrap: true, r: function (r) { return h('button', { class: 'link', text: r.label || '(no name)', onclick: function () { location.hash = '#/device/' + r.id; } }); } },
+        { h: 'Used for', v: function (r) { return r.kind; }, r: function (r) { return r.kind === 'classroom' ? 'Class ' + r.fixedClass + (r.section ? ' ' + r.section : '') : 'Teachers choose'; } },
+        { h: 'Opens', v: function (r) { return r.classes.join(); }, r: function (r) { return r.classes.length ? r.classes.join(', ') : 'nothing (asks for PIN)'; } },
+        { h: 'Device', v: function (r) { return r.platform; }, r: function (r) { return (PLAT[r.platform] || r.platform) + (r.appVersion ? ' · ' + r.appVersion : ''); } },
+        { h: 'Last seen', v: function (r) { return r.lastSeen; }, r: function (r) { return r.revoked ? 'removed' : ago(r.lastSeen); } },
+        { h: '', sort: false, v: function () { return ''; }, r: function (r) {
+          var t = classTicks(r.allowClasses || l.classes);
+          return h('div', { class: 'row-actions' }, h('details', null, h('summary', { text: 'Classes' }), t, h('button', { class: 'btn small', text: 'Save', onclick: function () {
+              api('/devices/' + r.id + '/classes', { method: 'POST', body: { classes: t.value() } }).then(function () { toast('Saved'); route(); }).catch(function (x) { toast(x.message); }); } })),
+            r.revoked ? h('button', { class: 'btn ghost small', text: 'Restore', onclick: function () { api('/devices/' + r.id + '/revoke', { method: 'POST', body: { revoked: false } }).then(function () { toast('Restored'); route(); }).catch(function (x) { toast(x.message); }); } })
+              : h('button', { class: 'btn danger small', text: 'Remove', onclick: function () {
+                if (!confirm('Remove "' + (r.label || 'this screen') + '"? It locks at its next check-in and its place is freed. Its learning history stays.')) return;
+                api('/devices/' + r.id + '/revoke', { method: 'POST', body: {} }).then(function () { toast('Removed'); route(); }).catch(function (x) { toast(x.message); }); } }));
+        } }], screens, 'lic-screens')));
+    }).catch(function (e) { failed(main, e); });
+  }
+
   // ------------------------------------------------------------------ router
   function route() {
     if (!S.user) return renderLogin();
@@ -445,9 +535,11 @@
     if (m) return viewDevice(m[1]);
     var cm = /^#\/class\/(6|7|8|9|10)$/.exec(hash);
     if (cm) return viewClass(Number(cm[1]));
+    var lm = /^#\/licence\/([0-9a-f-]{36})$/.exec(hash);
+    if (lm) return viewLicence(lm[1]);
     var sm = /^#\/school\/(.+)$/.exec(hash);
     if (sm) { var nm; try { nm = decodeURIComponent(sm[1]); } catch (e) { nm = ''; } if (nm) return viewSchool(nm); }
-    ({ '#/': viewOverview, '#/schools': viewSchools, '#/classes': viewClasses, '#/devices': viewDevices, '#/chapters': viewChapters, '#/users': viewUsers }[hash] || viewOverview)();
+    ({ '#/': viewOverview, '#/schools': viewSchools, '#/classes': viewClasses, '#/devices': viewDevices, '#/chapters': viewChapters, '#/users': viewUsers, '#/licences': viewLicences }[hash] || viewOverview)();
   }
   window.addEventListener('hashchange', function () { if (S.user) route(); });
 

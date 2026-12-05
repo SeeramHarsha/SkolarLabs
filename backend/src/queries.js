@@ -168,7 +168,7 @@ async function exportRows(user, q) {
 }
 
 /** Chapters per class in the learning site (used for "curriculum progress"). */
-const CHAPTER_COUNTS = { 6: 12, 7: 12, 8: 13, 9: 11, 10: 13 };
+const CHAPTER_COUNTS = { 6: 12 + 10, 7: 12 + 15, 8: 13 + 14, 9: 11 + 14, 10: 13 + 14 };      // science + Mathematics chapters in the apps
 
 /**
  * ONE school = ONE progress. Adds up every screen of the school: time, sessions, classes, chapters, and how much of the

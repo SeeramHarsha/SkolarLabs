@@ -39,6 +39,9 @@ function series(from, to, rows, pick) {
   for (let d = from, n = 0; d <= to && n < 420; d = addDays(d, 1), n++) out.push({ date: d, ...pick(by.get(d)) });
   return out;
 }
+/** hand-added offline minutes (see manual.js) count as time, but never as a screen: a manual record adds nothing to the screen sets */
+const DEV = { $cond: [{ $eq: ['$manual', true] }, '$REMOVE', '$deviceId'] };
+const NOT_MANUAL = { manual: { $ne: true } };
 const hours = (sec) => Math.round((sec / 3600) * 100) / 100;
 
 const EMPTY = { totals: { totalSec: 0, lessonSec: 0, activeDevices: 0, activeSchools: 0 } };
@@ -51,12 +54,12 @@ async function overview(user, q) {
 
   const m = dailyMatch(f);
   const [agg] = await d.collection('usage_daily').aggregate([{ $match: m }, { $facet: {
-    totals: [{ $group: { _id: null, sec: { $sum: '$sec' }, lesson: { $sum: { $cond: [{ $eq: ['$page', 'dash'] }, 0, '$sec'] } }, devices: { $addToSet: '$deviceId' }, schools: { $addToSet: '$school' } } }],
-    perDay: [{ $group: { _id: '$date', sec: { $sum: '$sec' }, lesson: { $sum: { $cond: [{ $eq: ['$page', 'dash'] }, 0, '$sec'] } }, devices: { $addToSet: '$deviceId' } } }],
-    byClass: [{ $match: { page: { $ne: 'dash' } } }, { $group: { _id: '$cls', sec: { $sum: '$sec' }, devices: { $addToSet: '$deviceId' } } }, { $sort: { _id: 1 } }],
-    byPlatform: [{ $group: { _id: '$platform', sec: { $sum: '$sec' }, devices: { $addToSet: '$deviceId' } } }, { $sort: { sec: -1 } }],
-    topChapters: [{ $match: { page: { $ne: 'dash' } } }, { $group: { _id: '$page', sec: { $sum: '$sec' }, devices: { $addToSet: '$deviceId' }, cls: { $first: '$cls' }, chapter: { $first: '$chapter' } } }, { $sort: { sec: -1 } }, { $limit: 10 }],
-    bySchool: [{ $group: { _id: '$school', sec: { $sum: '$sec' }, devices: { $addToSet: '$deviceId' } } }, { $sort: { sec: -1 } }, { $limit: 10 }],
+    totals: [{ $group: { _id: null, sec: { $sum: '$sec' }, lesson: { $sum: { $cond: [{ $eq: ['$page', 'dash'] }, 0, '$sec'] } }, devices: { $addToSet: DEV }, schools: { $addToSet: '$school' } } }],
+    perDay: [{ $group: { _id: '$date', sec: { $sum: '$sec' }, lesson: { $sum: { $cond: [{ $eq: ['$page', 'dash'] }, 0, '$sec'] } }, devices: { $addToSet: DEV } } }],
+    byClass: [{ $match: { page: { $ne: 'dash' } } }, { $group: { _id: '$cls', sec: { $sum: '$sec' }, devices: { $addToSet: DEV } } }, { $sort: { _id: 1 } }],
+    byPlatform: [{ $group: { _id: '$platform', sec: { $sum: '$sec' }, devices: { $addToSet: DEV } } }, { $sort: { sec: -1 } }],
+    topChapters: [{ $match: { page: { $ne: 'dash' }, ...NOT_MANUAL } }, { $group: { _id: '$page', sec: { $sum: '$sec' }, devices: { $addToSet: DEV }, cls: { $first: '$cls' }, chapter: { $first: '$chapter' } } }, { $sort: { sec: -1 } }, { $limit: 10 }],
+    bySchool: [{ $group: { _id: '$school', sec: { $sum: '$sec' }, devices: { $addToSet: DEV } } }, { $sort: { sec: -1 } }, { $limit: 10 }],
     weekday: [{ $group: { _id: '$date', sec: { $sum: '$sec' } } }],
   } }]).toArray();
 
@@ -98,7 +101,7 @@ async function schools(user, q) {
   const f = filters(user, q), d = db.get();
   if (f.impossible) return { range: { from: f.from, to: f.to }, schools: [] };
   const usage = await d.collection('usage_daily').aggregate([{ $match: dailyMatch(f) },
-    { $group: { _id: '$school', sec: { $sum: '$sec' }, lesson: { $sum: { $cond: [{ $eq: ['$page', 'dash'] }, 0, '$sec'] } }, active: { $addToSet: '$deviceId' } } }]).toArray();
+    { $group: { _id: '$school', sec: { $sum: '$sec' }, lesson: { $sum: { $cond: [{ $eq: ['$page', 'dash'] }, 0, '$sec'] } }, active: { $addToSet: DEV } } }]).toArray();
   const devs = await d.collection('devices').aggregate([{ $match: { ...deviceMatch(f) } },
     { $group: { _id: '$school', devices: { $sum: 1 }, lastSeen: { $max: '$lastSeen' }, platforms: { $addToSet: '$platform' }, expiry: { $max: '$expiry' },
       revoked: { $sum: { $cond: ['$revoked', 1, 0] } }, online: { $sum: { $cond: [{ $gte: ['$lastSeen', new Date(Date.now() - config.onlineMinutes * 60e3)] }, 1, 0] } } } }]).toArray();
@@ -150,8 +153,8 @@ async function deviceDetail(user, id, q) {
 async function chapters(user, q) {
   const f = filters(user, q), d = db.get();
   if (f.impossible) return { range: { from: f.from, to: f.to }, chapters: [] };
-  const rows = await d.collection('usage_daily').aggregate([{ $match: { ...dailyMatch(f), page: { $ne: 'dash' } } },
-    { $group: { _id: '$page', sec: { $sum: '$sec' }, devices: { $addToSet: '$deviceId' }, schools: { $addToSet: '$school' }, cls: { $first: '$cls' }, chapter: { $first: '$chapter' } } }, { $sort: { sec: -1 } }]).toArray();
+  const rows = await d.collection('usage_daily').aggregate([{ $match: { ...dailyMatch(f), page: { $ne: 'dash' }, ...NOT_MANUAL } },
+    { $group: { _id: '$page', sec: { $sum: '$sec' }, devices: { $addToSet: DEV }, schools: { $addToSet: '$school' }, cls: { $first: '$cls' }, chapter: { $first: '$chapter' } } }, { $sort: { sec: -1 } }]).toArray();
   const opens = await d.collection('chapters').aggregate([{ $match: schoolMatch(f) }, { $group: { _id: '$page', opens: { $sum: '$opens' } } }]).toArray();
   const o = new Map(opens.map((x) => [x._id, x.opens]));
   return { range: { from: f.from, to: f.to }, chapters: rows.map((r) => ({ page: r._id, cls: r.cls, chapter: r.chapter, hours: hours(r.sec),
@@ -188,10 +191,10 @@ async function schoolDetail(user, name, q) {
   const online = new Date(Date.now() - config.onlineMinutes * 60e3);
 
   const [agg] = await d.collection('usage_daily').aggregate([{ $match: m }, { $facet: {
-    totals: [{ $group: { _id: null, sec: { $sum: '$sec' }, lesson: { $sum: lessonOnly }, devices: { $addToSet: '$deviceId' }, days: { $addToSet: '$date' }, first: { $min: '$date' }, last: { $max: '$date' } } }],
-    perDay: [{ $group: { _id: '$date', sec: { $sum: '$sec' }, lesson: { $sum: lessonOnly }, devices: { $addToSet: '$deviceId' } } }],
-    byClass: [{ $match: { page: { $ne: 'dash' } } }, { $group: { _id: '$cls', sec: { $sum: '$sec' }, devices: { $addToSet: '$deviceId' }, pages: { $addToSet: '$page' } } }],
-    byChapter: [{ $match: { page: { $ne: 'dash' } } }, { $group: { _id: '$page', sec: { $sum: '$sec' }, devices: { $addToSet: '$deviceId' }, cls: { $first: '$cls' }, chapter: { $first: '$chapter' } } }, { $sort: { sec: -1 } }],
+    totals: [{ $group: { _id: null, sec: { $sum: '$sec' }, lesson: { $sum: lessonOnly }, devices: { $addToSet: DEV }, days: { $addToSet: '$date' }, first: { $min: '$date' }, last: { $max: '$date' } } }],
+    perDay: [{ $group: { _id: '$date', sec: { $sum: '$sec' }, lesson: { $sum: lessonOnly }, devices: { $addToSet: DEV } } }],
+    byClass: [{ $match: { page: { $ne: 'dash' } } }, { $group: { _id: '$cls', sec: { $sum: '$sec' }, devices: { $addToSet: DEV }, pages: { $addToSet: '$page' } } }],
+    byChapter: [{ $match: { page: { $ne: 'dash' }, ...NOT_MANUAL } }, { $group: { _id: '$page', sec: { $sum: '$sec' }, devices: { $addToSet: DEV }, cls: { $first: '$cls' }, chapter: { $first: '$chapter' } } }, { $sort: { sec: -1 } }],
     perDevice: [{ $group: { _id: '$deviceId', sec: { $sum: '$sec' }, lesson: { $sum: lessonOnly }, days: { $addToSet: '$date' } } }],
     byPlatform: [{ $group: { _id: '$platform', sec: { $sum: '$sec' } } }, { $sort: { sec: -1 } }],
   } }]).toArray();
@@ -242,7 +245,7 @@ async function classes(user, q) {
   if (f.impossible) return { range: { from: f.from, to: f.to }, classes: [] };
   const base = { date: { $gte: f.from, $lte: f.to }, page: { $ne: 'dash' }, ...schoolMatch(f), ...(f.platform ? { platform: f.platform } : {}) };
   const [use, cov, sess] = await Promise.all([
-    d.collection('usage_daily').aggregate([{ $match: base }, { $group: { _id: '$cls', sec: { $sum: '$sec' }, devices: { $addToSet: '$deviceId' }, schools: { $addToSet: '$school' }, days: { $addToSet: '$date' } } }]).toArray(),
+    d.collection('usage_daily').aggregate([{ $match: base }, { $group: { _id: '$cls', sec: { $sum: '$sec' }, devices: { $addToSet: DEV }, schools: { $addToSet: '$school' }, days: { $addToSet: '$date' } } }]).toArray(),
     d.collection('chapters').aggregate([{ $match: { sec: { $gt: 0 }, ...schoolMatch(f) } }, { $group: { _id: '$cls', pages: { $addToSet: '$page' } } }]).toArray(),
     d.collection('sessions').aggregate([{ $match: { start: { $gte: f.from + 'T00:00:00', $lte: f.to + 'T23:59:59.999Z' }, ...schoolMatch(f) } }, { $group: { _id: '$cls', n: { $sum: 1 } } }]).toArray(),
   ]);
@@ -261,9 +264,9 @@ async function classDetail(user, cls, q) {
   const m = { date: { $gte: f.from, $lte: f.to }, cls: c, page: { $ne: 'dash' }, ...schoolMatch(f), ...(f.platform ? { platform: f.platform } : {}) };
   const range = { $gte: f.from + 'T00:00:00', $lte: f.to + 'T23:59:59.999Z' };
   const [perSchool, perChapter, perDay, covered, opens, sections] = await Promise.all([
-    d.collection('usage_daily').aggregate([{ $match: m }, { $group: { _id: '$school', sec: { $sum: '$sec' }, devices: { $addToSet: '$deviceId' }, days: { $addToSet: '$date' } } }, { $sort: { sec: -1 } }]).toArray(),
-    d.collection('usage_daily').aggregate([{ $match: m }, { $group: { _id: '$page', sec: { $sum: '$sec' }, devices: { $addToSet: '$deviceId' }, schools: { $addToSet: '$school' }, chapter: { $first: '$chapter' } } }, { $sort: { sec: -1 } }]).toArray(),
-    d.collection('usage_daily').aggregate([{ $match: m }, { $group: { _id: '$date', sec: { $sum: '$sec' }, devices: { $addToSet: '$deviceId' } } }]).toArray(),
+    d.collection('usage_daily').aggregate([{ $match: m }, { $group: { _id: '$school', sec: { $sum: '$sec' }, devices: { $addToSet: DEV }, days: { $addToSet: '$date' } } }, { $sort: { sec: -1 } }]).toArray(),
+    d.collection('usage_daily').aggregate([{ $match: { ...m, ...NOT_MANUAL } }, { $group: { _id: '$page', sec: { $sum: '$sec' }, devices: { $addToSet: DEV }, schools: { $addToSet: '$school' }, chapter: { $first: '$chapter' } } }, { $sort: { sec: -1 } }]).toArray(),
+    d.collection('usage_daily').aggregate([{ $match: m }, { $group: { _id: '$date', sec: { $sum: '$sec' }, devices: { $addToSet: DEV } } }]).toArray(),
     d.collection('chapters').aggregate([{ $match: { cls: c, sec: { $gt: 0 }, ...schoolMatch(f) } }, { $group: { _id: '$school', pages: { $addToSet: '$page' } } }]).toArray(),
     d.collection('chapters').aggregate([{ $match: { cls: c, ...schoolMatch(f) } }, { $group: { _id: '$page', opens: { $sum: '$opens' } } }]).toArray(),
     d.collection('sessions').aggregate([{ $match: { cls: c, start: range, ...schoolMatch(f) } }, { $group: { _id: { school: '$school', section: '$section' }, n: { $sum: 1 }, sec: { $sum: '$sec' } } }, { $sort: { sec: -1 } }]).toArray(),

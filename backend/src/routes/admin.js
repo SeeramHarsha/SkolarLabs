@@ -64,6 +64,18 @@ router.delete('/devices/:id', auth.requireAdmin, wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
+// ---------------------------------------------------------------- admin only: offline minutes added by hand (see manual.js)
+const M = require('../manual');
+router.get('/schools/:name/offline-usage', auth.requireAdmin, wrap(async (req, res) => res.json({ entries: await M.list(req.params.name) })));
+router.post('/schools/:name/offline-usage', auth.requireAdmin, wrap(async (req, res) => {
+  const r = await M.add({ ...(req.body || {}), school: req.params.name }, req.user && req.user.email);
+  r.error ? res.status(400).json({ error: r.error }) : res.status(201).json(r);
+}));
+router.delete('/offline-usage/:id', auth.requireAdmin, wrap(async (req, res) => {
+  const r = await M.remove(req.params.id);
+  r.notFound ? res.status(404).json({ error: 'That entry was not found (only hand-added entries can be removed).' }) : res.json(r);
+}));
+
 // ---------------------------------------------------------------- admin only: school licences (PIN, screen limit, end date, classes)
 const L = require('../licences');
 const answer = (res, r, ok) => (r.notFound ? res.status(404).json({ error: 'Licence not found.' }) : r.error ? res.status(400).json({ error: r.error }) : res.status(ok || 200).json(r));

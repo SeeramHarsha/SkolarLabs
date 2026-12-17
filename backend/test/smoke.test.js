@@ -267,3 +267,34 @@ test('school licences: PIN set-up, screen limit, classes, end date, switch off, 
   assert.equal((await dev('/licence', {}, HB)).status, 410);
   assert.equal((await dev('/pin/enroll', { pin: np, ...c, kind: 'student' })).status, 201);
 });
+
+test('offline minutes added by hand: count as class time, never as a screen or a chapter, and can be removed', async () => {
+  const school = encodeURIComponent('Test School');
+  const detail = async () => (await call('/api/schools/' + school)).json;
+  const before = await detail(), cls = (d, c) => d.byClass.find((x) => x.cls === c);
+  assert.equal((await call('/api/schools/' + school + '/offline-usage', { method: 'POST', auth: false, body: { classes: [7], minutes: 5 } })).status, 401);   // admins only
+  const bad = (body) => call('/api/schools/' + school + '/offline-usage', { method: 'POST', body });
+  assert.equal((await bad({ classes: [], minutes: 400 })).status, 400);
+  assert.equal((await bad({ classes: [11], minutes: 400 })).status, 400);
+  assert.equal((await bad({ classes: [7], minutes: 0 })).status, 400);
+  assert.equal((await bad({ classes: [7], minutes: 2.5 })).status, 400);
+  assert.equal((await bad({ classes: [7], minutes: 400, date: '2999-01-01' })).status, 400);
+  assert.equal((await call('/api/schools/' + encodeURIComponent('No Such School') + '/offline-usage', { method: 'POST', body: { classes: [7], minutes: 400 } })).status, 400);
+
+  const add = await call('/api/schools/' + school + '/offline-usage', { method: 'POST', body: { classes: [7, 8, 9, 10], minutes: 400, note: 'offline lessons, added by hand' } });
+  assert.equal(add.status, 201); assert.equal(add.json.entries.length, 4); assert.ok(add.json.entries.every((x) => x.minutes === 400 && x.date === today));
+  const after = await detail();
+  for (const c of [7, 9, 10]) { assert.equal(cls(after, c).hours, Math.round(400 / 60 * 100) / 100); assert.equal(cls(after, c).screens, 0); assert.equal(cls(after, c).chaptersUsed, 0); }
+  assert.equal(Math.round((cls(after, 8).hours - cls(before, 8).hours) * 100) / 100, 6.67);          // class 8 also had real use
+  assert.equal(after.kpis.screens, before.kpis.screens); assert.equal(after.kpis.activeScreens, before.kpis.activeScreens);   // never a screen
+  assert.ok(after.kpis.totalHours > before.kpis.totalHours);
+  assert.ok(after.chapters.every((x) => x.page !== 'manual'));                                          // never a chapter
+  assert.equal((await call('/api/classes')).json.classes.find((x) => x.cls === 7).hours >= 6.67, true);
+
+  const list = (await call('/api/schools/' + school + '/offline-usage')).json.entries;
+  assert.equal(list.length, 4);
+  assert.equal((await call('/api/offline-usage/' + encodeURIComponent('Test School|x|y'), { method: 'DELETE' })).status, 404);
+  for (const e of list) assert.equal((await call('/api/offline-usage/' + encodeURIComponent(e.id), { method: 'DELETE' })).status, 200);
+  const gone = await detail();
+  assert.equal(cls(gone, 7).hours, 0); assert.equal(cls(gone, 8).hours, cls(before, 8).hours); assert.equal(gone.kpis.totalHours, before.kpis.totalHours);
+});

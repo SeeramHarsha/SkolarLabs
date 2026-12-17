@@ -227,7 +227,8 @@
         api('/licences').then(function (ld) {
           var l = ld.licences.filter(function (x) { return nameKey(x.name) === nameKey(d.school); })[0];
           lic.replaceChildren(l ? h('a', { class: 'btn ghost small', href: '#/licence/' + l.id, text: 'PIN ' + l.pin + ' · ' + l.used + ' of ' + l.maxScreens + ' screens · until ' + l.expiry + ' · Manage' })
-            : h('button', { class: 'btn small', text: 'Give this school a PIN', onclick: function () { givePin(d.school, k.screens); } }));
+            : h('button', { class: 'btn small', text: 'Give this school a PIN', onclick: function () { givePin(d.school, k.screens); } }),
+            h('button', { class: 'btn ghost small', style: 'margin-left:8px', text: 'Add offline minutes', onclick: function () { addOffline(d.school); } }));
         }).catch(function () {});
       }
       main.appendChild(h('div', { class: 'kpis' },
@@ -252,6 +253,7 @@
             return h('div', { class: 'sec' }, h('span', { class: 'sn', text: x.section ? 'Section ' + x.section : 'No section chosen' }), h('span', { class: 'sm', text: fmtInt(x.sessions) + ' sessions · ' + fmtHours(x.minutes / 60) }), h('span', { class: 'sl', text: x.last ? 'last ' + ago(x.last) : '' }));
           })) : h('div', { class: 'micro', text: 'No section was chosen on the screens for this class.' }));
       });
+      if (S.user.role === 'admin') { var off = h('div'); main.appendChild(off); loadOffline(d.school, off); }
       main.appendChild(box('Classes and sections', 'Only the classes and sections of ' + d.school + '. Chapters opened is all time; time and sessions are for the period above.', cards.length ? h('div', { class: 'cls-cards' }, cards) : h('div', { class: 'loading', text: 'This school has not used any class in this period.' })));
 
       var c1 = canvasBox();
@@ -478,6 +480,41 @@
     form.appendChild(h('div', { class: 'actions' }, btn, h('button', { class: 'btn ghost', type: 'button', text: 'Cancel', onclick: function () { m.remove(); } })));
     m = h('div', { class: 'modal', onclick: function (e) { if (e.target === m) m.remove(); } }, h('div', { class: 'panel mbox' }, form));
     document.body.appendChild(m); setTimeout(function () { max.focus(); }, 30);
+  }
+
+  /** Offline minutes added by hand: the school used the app without internet, so the time never arrived. Class, minutes for EACH class, date, note. */
+  function addOffline(school) {
+    var ticks = classTicks([]), mins = h('input', { type: 'number', min: '1', max: '10000', step: '1', value: '400', required: true }), day = h('input', { type: 'date', value: dstr(new Date()), max: dstr(new Date()) });
+    var note = h('input', { type: 'text', maxlength: '200', placeholder: 'e.g. offline lessons in the first term' }), err = h('p', { class: 'err' }), m;
+    var form = h('form', { onsubmit: function (e) {
+      e.preventDefault(); err.textContent = ''; var cl = ticks.value();
+      if (!cl.length) { err.textContent = 'Choose at least one class.'; return; }
+      btn.disabled = true;
+      api('/schools/' + encodeURIComponent(school) + '/offline-usage', { method: 'POST', body: { classes: cl, minutes: Number(mins.value), date: day.value, note: note.value } })
+        .then(function (r) { m.remove(); toast('Added ' + mins.value + ' min to ' + r.entries.length + ' class' + (r.entries.length === 1 ? '' : 'es')); viewSchool(school); })
+        .catch(function (x) { err.textContent = x.message; btn.disabled = false; }); } },
+      h('h2', { text: 'Add offline minutes' }), h('div', { class: 'sub', text: school + ' · the minutes are added to EACH class you tick, and are marked as added by hand' }),
+      h('div', { class: 'field' }, h('span', { text: 'Classes' }), ticks),
+      h('div', { class: 'forms', style: 'margin-top:10px' }, h('label', { class: 'field' }, h('span', { text: 'Minutes for each class' }), mins), h('label', { class: 'field' }, h('span', { text: 'Date' }), day)),
+      h('label', { class: 'field', style: 'margin-top:10px' }, h('span', { text: 'Note (optional)' }), note), err);
+    var btn = h('button', { class: 'btn', type: 'submit', text: 'Add minutes' });
+    form.appendChild(h('div', { class: 'actions' }, btn, h('button', { class: 'btn ghost', type: 'button', text: 'Cancel', onclick: function () { m.remove(); } })));
+    m = h('div', { class: 'modal', onclick: function (e) { if (e.target === m) m.remove(); } }, h('div', { class: 'panel mbox' }, form));
+    document.body.appendChild(m); setTimeout(function () { mins.focus(); }, 30);
+  }
+  /** the hand-added entries of one school, each with a Remove button */
+  function loadOffline(school, holder) {
+    api('/schools/' + encodeURIComponent(school) + '/offline-usage').then(function (r) {
+      if (!r.entries.length) return;
+      holder.replaceChildren(box('Offline minutes added by hand', 'Counted in the hours above, never as a screen or a chapter. Remove an entry if it was a mistake.',
+        h('div', { class: 'tw' }, h('table', null, h('thead', null, h('tr', null, ['Date', 'Class', 'Minutes', 'Note', 'Added by', ''].map(function (t) { return h('th', { text: t }); }))),
+          h('tbody', null, r.entries.map(function (x) {
+            return h('tr', null, h('td', { text: x.date }), h('td', { text: 'Class ' + x.cls }), h('td', { text: String(x.minutes) }), h('td', { text: x.note || '—' }), h('td', { text: x.addedBy || '—' }),
+              h('td', null, h('button', { class: 'btn ghost small', type: 'button', text: 'Remove', onclick: function () {
+                if (!confirm('Remove ' + x.minutes + ' minutes from Class ' + x.cls + ' (' + x.date + ')?')) return;
+                api('/offline-usage/' + encodeURIComponent(x.id), { method: 'DELETE' }).then(function () { toast('Removed'); viewSchool(school); }).catch(function (e) { toast(e.message); }); } })));
+          }))))));
+    }).catch(function () {});
   }
 
   function viewLicences() {

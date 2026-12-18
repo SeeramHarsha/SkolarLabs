@@ -30,7 +30,10 @@ const config = {
   enrollKey: env.ENROLL_KEY || null,
   // the key that opens the lessons (64 hex characters, admin-keys/content.key of the app build). Screens set up with a school PIN
   // receive it from here; without it, PIN set-up is switched off.
-  contentKey: /^[0-9a-f]{64}$/i.test(String(env.CONTENT_KEY || '').trim()) ? String(env.CONTENT_KEY).trim().toLowerCase() : null,
+  // spaces, line breaks and quotes pasted around it are ignored
+  contentKey: /^[0-9a-f]{64}$/i.test(String(env.CONTENT_KEY || '').replace(/[\s"']/g, '')) ? String(env.CONTENT_KEY).replace(/[\s"']/g, '').toLowerCase() : null,
+  // why PIN set-up is off, for the status page (never the key itself): 'on', 'CONTENT_KEY is not set', or 'CONTENT_KEY has N characters, it must be 64 (0-9, a-f)'
+  contentKeyState: (() => { const raw = String(env.CONTENT_KEY || '').replace(/[\s"']/g, ''); return !raw ? 'CONTENT_KEY is not set on this service' : /^[0-9a-f]{64}$/i.test(raw) ? 'on' : 'CONTENT_KEY has ' + raw.length + ' characters, it must be exactly 64 (0-9 and a-f)'; })(),
   // the first admin login, created only when there are no users yet
   adminEmail: (env.ADMIN_EMAIL || '').trim().toLowerCase() || null,
   adminPassword: env.ADMIN_PASSWORD || null,

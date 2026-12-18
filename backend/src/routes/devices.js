@@ -175,7 +175,7 @@ router.post('/pin/check', pinLimit, async (req, res) => {
 // step 2: set the screen up (or change its class) -> its id, the lesson key and what it may open
 router.post('/pin/enroll', pinLimit, async (req, res) => {
   try {
-    if (!config.contentKey) return res.status(503).json({ error: 'Setting up with a PIN is not switched on yet on this server.' });
+    if (!config.contentKey) return res.status(503).json({ error: 'Setting up with a PIN is not switched on yet on this server. (' + config.contentKeyState + ')' });
     const b = req.body || {}, p = await pinLicence(b.pin);
     if (!p.lic) return res.status(p.code).json(p.body);
     const lic = p.lic;

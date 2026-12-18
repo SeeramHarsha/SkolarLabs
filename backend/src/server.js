@@ -50,7 +50,7 @@ function createApp() {
   app.get('/', (req, res) => res.json({ service: 'skolar-analytics-backend', ready: state.ready }));
   app.get(['/status', '/healthz'], async (req, res) => {
     if (!(await waitReady(Math.min(8000, config.readyWaitMs)))) return res.status(503).json({ ok: false, problem: problemText() });
-    try { await db.ping(); res.json({ ok: true }); } catch (e) { res.status(503).json({ ok: false, problem: 'Cannot reach the database.' }); }
+    try { await db.ping(); res.json({ ok: true, pinSetup: config.contentKeyState }); } catch (e) { res.status(503).json({ ok: false, problem: 'Cannot reach the database.' }); }
   });
 
   app.use('/api', cors, async (req, res, next) => ((await waitReady(config.readyWaitMs)) ? next() : res.set('Retry-After', '5').status(503).json({ error: 'The server is not ready. ' + problemText() })),
